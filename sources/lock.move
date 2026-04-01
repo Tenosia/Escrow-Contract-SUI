@@ -1,8 +1,3 @@
-/*
-/// Module: escrow
-module escrow::escrow;
-*/
-
 // For Move coding conventions, see
 // https://docs.sui.io/concepts/sui-move-concepts/conventions
 
@@ -20,12 +15,12 @@ public struct Locked<phantom T: key + store> has key, store {
 
 public struct Key has key, store { id: UID }
 
-const ELockKeyMistmach: u64 = 0;
+const ELockKeyMismatch: u64 = 0;
 
 public fun lock<T: key + store>(obj: T, ctx: &mut TxContext): (Locked<T>, Key) {
     let key = Key { id: object::new(ctx) };
 
-    let mut lock:Locked<T> = Locked {
+    let mut lock: Locked<T> = Locked {
         id: object::new(ctx),
         key: object::id(&key),
     };
@@ -43,7 +38,7 @@ public fun lock<T: key + store>(obj: T, ctx: &mut TxContext): (Locked<T>, Key) {
 }
 
 public fun unlock<T: key + store>(mut locked: Locked<T>, key: Key): T {
-    assert!(locked.key == object::id(&key), ELockKeyMistmach);
+    assert!(locked.key == object::id(&key), ELockKeyMismatch);
 
     let Key { id } = key;
     id.delete();
@@ -87,22 +82,21 @@ fun test_lock_unlock() {
     let mut ts = ts::begin(@0xA);
     let coin = test_coin(&mut ts);
 
-    let (lock, key) = lock(coin, ts.ctx());
-    let coin = lock.unlock(key);
+    let (locked_obj, key) = lock(coin, ts.ctx());
+    let coin = locked_obj.unlock(key);
+    coin::burn_for_testing(coin);
 
-    coin.burn_for_testing();
     ts.end();
 }
 
 #[test]
-#[expected_failure(abort_code = ELockKeyMistmach)]
+#[expected_failure(abort_code = ELockKeyMismatch)]
 fun test_lock_key_mismatch() {
     let mut ts = ts::begin(@0xA);
     let coin = test_coin(&mut ts);
     let another_coin = test_coin(&mut ts);
-    let (l, _k) = lock(coin, ts.ctx());
-    let (_l, k) = lock(another_coin, ts.ctx());
+    let (locked_a, _key_a) = lock(coin, ts.ctx());
+    let (_locked_b, key_b) = lock(another_coin, ts.ctx());
 
-    let _key = l.unlock(k);
-    abort 1337
+    let _coin = locked_a.unlock(key_b);
 }

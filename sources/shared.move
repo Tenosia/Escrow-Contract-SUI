@@ -31,6 +31,7 @@ public struct EscrowedCancelled has copy, drop {
 
 const EMismatchedSenderRecipient: u64 = 0;
 const EMismatchedExchangeObject: u64 = 1;
+const ENotSender: u64 = 2;
 
 public fun create<T: key + store>(
     escrowed: T,
@@ -45,7 +46,7 @@ public fun create<T: key + store>(
         exchange_key,
     };
 
-    event::emit(EsrowCreated {
+    event::emit(EscrowCreated {
         escrow_id: object::id(&escrow),
         key_id: exchange_key,
         sender: escrow.sender,
@@ -53,22 +54,19 @@ public fun create<T: key + store>(
         item_id: object::id(&escrowed),
     });
 
-    dof::add(&mut escrow_id, EscrowedObjectKey {}, escrowed);
+    dof::add(&mut escrow.id, EscrowedObjectKey {}, escrowed);
 
     transfer::public_share_object(escrow);
 }
 
 public fun return_to_sender<T: key + store>(mut escrow: Escrow<T>, ctx: &TxContext): T {
-    event::emit(EscrowedCancelled {
-        escrow_id: object::id(&escrow),
-    });
-
-
-
-    
-
-
-
+    assert!(escrow.sender == ctx.sender(), ENotSender);
+    let escrow_id = object::id(&escrow);
+    event::emit(EscrowedCancelled { escrow_id });
+    let escrowed = dof::remove<EscrowedObjectKey, T>(&mut escrow.id, EscrowedObjectKey {});
+    let Escrow { id, sender: _, recipient: _, exchange_key: _ } = escrow;
+    id.delete();
+    escrowed
 }
 
 public fun swap<T: key + store, U: key + store>(
@@ -77,21 +75,21 @@ public fun swap<T: key + store, U: key + store>(
     locked: Locked<U>,
     ctx: &TxContext,
 ): T {
-    let escrowed = dof::remove<EscrowedObjectKey, T>(&mut escrow.id, EscrowedObjectKey {});
+    assert!(escrow.recipient == ctx.sender(), EMismatchedSenderRecipient);
+    assert!(escrow.exchange_key == object::id(&key), EMismatchedExchangeObject);
 
+    let escrow_id = object::id(&escrow);
+    let escrowed = dof::remove<EscrowedObjectKey, T>(&mut escrow.id, EscrowedObjectKey {});
     let Escrow {
         id,
         sender,
-        recipient,
-        exchange_key,
+        recipient: _,
+        exchange_key: _,
     } = escrow;
-
-    assert!(recipient == ctx.sender(), EMismatchedSenderRecipient);
-    assert!(exchange_key == object::id(&key), EMismatchedExchangeObject);
 
     transfer::public_transfer(locked.unlock(key), sender);
 
-    event::emit(EscrowSwapped { escrow_id: id.to.inner() });
+    event::emit(EscrowSwapped { escrow_id });
     id.delete();
     escrowed
 }
